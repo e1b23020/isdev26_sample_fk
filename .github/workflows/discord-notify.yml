@@ -20,6 +20,7 @@ jobs:
           TITLE: ${{ github.event.issue.title || github.event.pull_request.title }}
           URL: ${{ github.event.issue.html_url || github.event.pull_request.html_url }}
           USER: ${{ github.event.issue.user.login || github.event.pull_request.user.login }}
+          ASSIGNEES: ${{ join(github.event.issue.assignees.*.login, ',') }}
           BODY: ${{ github.event.issue.body || github.event.pull_request.body }}
         run: |
           case "$EVENT_NAME:$ACTION" in
@@ -54,15 +55,24 @@ jobs:
               ;;
           esac
 
+          # nanobot が自分宛てか判定できるよう、本文に担当者・作成者を入れる
+          # （Issue は登録スクリプトで一括作成されるため、判定には担当者を使う）
+          if [ "$EVENT_NAME" = "issues" ]; then
+            WHO="担当: $ASSIGNEES"$'\n'"作成者: $USER"
+          else
+            WHO="作成者: $USER"
+          fi
+
           jq -n \
             --arg content "$MESSAGE" \
+            --arg who "$WHO" \
             --arg title "$TITLE" \
             --arg url "$URL" \
             --arg description "$BODY" \
             --arg author "$USER" \
             --argjson color "$COLOR" \
             '{
-              content: ($content + "\n" + $url),
+              content: ($content + "\n" + $url + "\n" + $who),
               embeds: [{
                 title: $title,
                 url: $url,
