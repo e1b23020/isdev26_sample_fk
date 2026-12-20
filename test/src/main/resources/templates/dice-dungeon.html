@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>ダンジョン探索</title>
+	<style>
+		body { font-family: sans-serif; line-height: 1.6; margin: 2rem auto; max-width: 40rem; padding: 0 1rem; }
+		main { border: 1px solid #ccc; border-radius: 0.75rem; padding: 1.5rem; }
+		button { cursor: pointer; font: inherit; padding: 0.6rem 1rem; }
+		dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.5rem 1rem; }
+		dd { margin: 0; }
+	</style>
+</head>
+<body>
+	<main>
+		<section th:if="${!started}">
+			<h1>ダンジョン開始</h1>
+			<p>準備ができたら探索を開始してください。</p>
+			<form th:action="@{/dice-dungeon/start}" method="post">
+				<button type="submit">ダンジョン開始</button>
+			</form>
+		</section>
+
+		<section th:if="${started}">
+			<h1>ダンジョン探索</h1>
+			<dl>
+				<dt>現在階</dt>
+				<dd><span th:text="${dungeon.currentFloor}">1</span></dd>
+				<dt>体力</dt>
+				<dd><span th:text="${dungeon.currentHp}">20</span>/<span th:text="${dungeon.maxHp}">20</span></dd>
+				<dt>回復アイテム</dt>
+				<dd><span th:text="${dungeon.healingItems}">2</span>個</dd>
+				<dt>振り直しアイテム</dt>
+				<dd><span th:text="${dungeon.rerollItems}">2</span>個</dd>
+			</dl>
+		</section>
+	</main>
+</body>
+</html>
