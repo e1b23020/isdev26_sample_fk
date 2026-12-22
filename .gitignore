@@ -58,3 +58,5 @@ coverage/
 *.iml
 *.ipr
 *.iws
+
+.env
