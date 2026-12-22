@@ -1,0 +1,128 @@
+name: Discord Notification
+
+on:
+  issues:
+    types: [opened]
+  pull_request:
+    types: [opened,closed,synchronize]
+
+jobs:
+  # PR の通知（1件ごと）
+  notify_pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify Discord
+        env:
+          WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          ACTION: ${{ github.event.action }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          TITLE: ${{ github.event.pull_request.title }}
+          URL: ${{ github.event.pull_request.html_url }}
+          USER: ${{ github.event.pull_request.user.login }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          case "$ACTION" in
+            opened)
+              MESSAGE="Pull Requestが作成されました！"
+              COLOR=3066993
+              ;;
+            closed)
+              if [ "$MERGED" = "true" ]; then
+                MESSAGE="Pull Requestがマージされました！"
+                COLOR=10181046
+              else
+                MESSAGE="Pull Requestがクローズされました！"
+                COLOR=15158332
+              fi
+              ;;
+            synchronize)
+              MESSAGE="Pull Requestに新しい変更がPushされました！"
+              COLOR=15844367
+              ;;
+            *)
+              MESSAGE="GitHubでイベントが発生しました！"
+              COLOR=3447003
+              ;;
+          esac
+
+          # nanobot が自分宛てか判定できるよう、本文に作成者を入れる
+          WHO="作成者: $USER"
+
+          jq -n \
+            --arg content "$MESSAGE" \
+            --arg who "$WHO" \
+            --arg title "$TITLE" \
+            --arg url "$URL" \
+            --arg description "$BODY" \
+            --arg author "$USER" \
+            --argjson color "$COLOR" \
+            '{
+              content: ($content + "\n" + $url + "\n" + $who),
+              embeds: [{
+                title: $title,
+                url: $url,
+                description: ($description[:200]),
+                color: $color,
+                author: { name: $author }
+              }]
+            }' > payload.json
+
+          curl -fsS -H "Content-Type: application/json" \
+            -d @payload.json "$WEBHOOK_URL"
+
+  # Issue 作成の通知（短時間に続けて作られた分を1通にまとめる）
+  notify_issues:
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: read
+    concurrency:
+      # 新しい Issue が来たら、待機中の前の実行をキャンセルして最後の1回だけ通知する（デバウンス）
+      # PR イベントでは run_id を使い、このグループに入らないようにする
+      group: issue-digest-${{ github.event_name == 'issues' && github.repository || github.run_id }}
+      cancel-in-progress: true
+    steps:
+      - name: Wait for batch to settle
+        run: sleep 30  # この間に次の Issue が作られると、この実行はキャンセルされる
+
+      - name: Notify Discord (digest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GAP_SEC: 60  # 作成間隔がこの秒数以内の Issue を「同じ一括登録」とみなす
+        run: |
+          gh issue list -R "$REPO" --state all --limit 100 \
+            --json number,title,url,assignees,milestone,createdAt > issues.json
+
+          # 最新の Issue から作成時刻をさかのぼり、間隔が GAP_SEC 以内で続いている分を今回の対象にする
+          jq --argjson gap "$GAP_SEC" '
+            map(.t = (.createdAt | fromdateiso8601)) | sort_by(.t) | reverse
+            | reduce .[] as $i ({l: [], done: false};
+                if .done then .
+                elif (.l | length) == 0 or (.l[-1].t - $i.t) <= $gap then .l += [$i]
+                else .done = true end)
+            | .l | sort_by(.number)
+          ' issues.json > batch.json
+
+          COUNT=$(jq 'length' batch.json)
+          if [ "$COUNT" -eq 0 ]; then
+            echo "通知対象の Issue がありません"
+            exit 0
+          fi
+
+          # nanobot が自分宛てか判定できるよう、各 Issue に担当者を入れる
+          jq --argjson count "$COUNT" '
+            ("Issueが " + ($count | tostring) + " 件作成されました！\n"
+              + (map(
+                  "・#\(.number) \(.title)\n"
+                  + "　担当: \([.assignees[].login] | join(",") | if . == "" then "未割当" else . end)"
+                  + "　Milestone: \(.milestone.title // "なし")\n"
+                  + "　\(.url)"
+                ) | join("\n"))) as $c
+            | { content: (if ($c | length) > 1990 then $c[:1980] + "\n…(省略)" else $c end) }
+          ' batch.json > payload.json
+
+          curl -fsS -H "Content-Type: application/json" \
+            -d @payload.json "$WEBHOOK_URL"
