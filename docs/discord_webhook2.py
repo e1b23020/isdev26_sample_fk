@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # 最後の変更からこの秒数だけ変化がなければ「書き終わった」とみなす
-DEBOUNCE_SEC = 15
+DEBOUNCE_SEC = 10
 # ポーリング間隔
 POLL_SEC = 1
 # 監視対象外の拡張子
